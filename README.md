@@ -1,5 +1,7 @@
 # Dropshit
 
+> This is Abdallah Kamash's fork of [Dropshit by Suman Pokharel](https://github.com/iamsumanp/Dropshit). My fixes were merged into the original in [pull request 8](https://github.com/iamsumanp/Dropshit/pull/8). **[See what I fixed, in my portfolio](https://abdallah.ly/work/dropshit)**.
+
 A free, open-source macOS shelf for files. Drag stuff in, drop it out wherever you need it later.
 
 It's an exact clone of [Dropover](https://dropoverapp.com/) — same shake-to-summon shelf, same drop-anywhere-to-collect workflow, same drag-out-to-deliver behavior — except free.
