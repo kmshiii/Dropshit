@@ -44,13 +44,13 @@ Dropover is a great paid app. Dropshit is the same idea, written from scratch as
 
 ### Pre-built DMG
 
-Latest release: <https://github.com/iamsumanp/Dropshit/releases/latest>
+Download: [Dropshit v1.5.3](https://github.com/kmshiii/Dropshit/releases/tag/v1.5.3), an unofficial build from this fork. It fixes the launch crash in v1.5.0. This build doesn't update itself, so check the [releases page](https://github.com/kmshiii/Dropshit/releases) for newer versions.
 
 One-liner install:
 
 ```sh
 curl -L -o ~/Downloads/Dropshit.dmg \
-  https://github.com/iamsumanp/Dropshit/releases/latest/download/Dropshit.dmg
+  https://github.com/kmshiii/Dropshit/releases/download/v1.5.3/Dropshit-1.5.3.dmg
 open ~/Downloads/Dropshit.dmg
 # Drag Dropshit.app to /Applications, eject the DMG, then:
 xattr -dr com.apple.quarantine /Applications/Dropshit.app
