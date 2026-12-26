@@ -58,18 +58,12 @@ final class ShelfManager: ObservableObject {
     }()
 
     private let store: ShelfStore
-    var images: ImageStorage { store.images }
     private var cancellables = Set<AnyCancellable>()
 
     init(store: ShelfStore = ShelfStore()) {
         self.store = store
         let loaded = store.load()
         self.shelves = loaded.shelves.isEmpty ? [Shelf()] : loaded.shelves
-        moveImagesOutOfTemp()
-        if loaded.isComplete {
-            // Done at launch, when no undo can bring a removed image back.
-            images.removeAll(except: shelves.flatMap(\.items).compactMap(\.fileURL))
-        }
 
         for shelf in shelves {
             for item in shelf.items {
@@ -100,21 +94,6 @@ final class ShelfManager: ObservableObject {
     /// anything done right before quitting would be lost.
     func saveNow() {
         store.save(shelves: shelves, currentShelfID: shelves.last?.id)
-    }
-
-    /// Older versions left pasted and dragged images in the temp folder.
-    private func moveImagesOutOfTemp() {
-        var moved = false
-        for s in shelves.indices {
-            for i in shelves[s].items.indices where shelves[s].items[i].type == .image {
-                guard let url = shelves[s].items[i].fileURL else { continue }
-                let stored = images.adopt(url)
-                guard stored != url else { continue }
-                shelves[s].items[i] = shelves[s].items[i].withFileURL(stored)
-                moved = true
-            }
-        }
-        if moved { saveNow() }
     }
 
     // MARK: - Queries
@@ -181,9 +160,9 @@ final class ShelfManager: ObservableObject {
 
     /// Removes shelves whose last activity (most recent item add, falling back
     /// to shelf createdAt) is older than `days`. For each removed shelf, files
-    /// that the shelf owns (i.e. live under our temporary directory, or in
-    /// image storage and on no other shelf) are also deleted from disk; files
-    /// originally from Finder or anywhere else are left untouched.
+    /// that the shelf owns (i.e. live under our temporary directory) are also
+    /// deleted from disk; files originally from Finder or anywhere else are
+    /// left untouched.
     /// Returns the IDs of the shelves that were pruned so callers can close
     /// any associated UI.
     @discardableResult
@@ -201,19 +180,11 @@ final class ShelfManager: ObservableObject {
         }
         guard !expired.isEmpty else { return [] }
 
-        let expiredIDs = Set(expired.map(\.id))
-        let stillUsed = Set(
-            shelves.filter { !expiredIDs.contains($0.id) }
-                .flatMap(\.items).compactMap(\.fileURL).map(ImageStorage.path)
-        )
         for shelf in expired {
             for item in shelf.items {
                 guard let url = item.fileURL else { continue }
                 let path = url.standardizedFileURL.path
-                let isUnusedImage = images.owns(url)
-                    && !stillUsed.contains(ImageStorage.path(url))
-                let isTemp = !images.owns(url) && path.hasPrefix(tempPath)
-                guard isUnusedImage || isTemp else { continue }
+                guard path.hasPrefix(tempPath) else { continue }
                 try? FileManager.default.removeItem(at: url)
             }
         }
@@ -588,33 +559,9 @@ final class ShelfManager: ObservableObject {
         return item
     }
 
-    /// Adds a dropped or pasted file. An image that only exists in the temp
-    /// folder (e.g. a screenshot thumbnail) is stored permanently first.
     @discardableResult
-    func addDroppedFile(url: URL, to shelfID: UUID) -> ShelfItem? {
-        addFile(url: images.adopt(url), to: shelfID)
-    }
-
-    /// Adds images that have no file, e.g. dragged out of a web page. They are
-    /// named after their content so a repeat drop hits the duplicate guard.
-    /// Returns false when none could be stored.
-    func addDroppedImages(_ dropped: [NSImage], to shelfID: UUID) -> Bool {
-        var stored = false
-        for image in dropped {
-            guard let png = ImageStorage.png(from: image) else { continue }
-            do {
-                let url = try images.save(png, name: "Shelf-\(ImageStorage.hash(png)).png")
-                addFile(url: url, to: shelfID)
-                stored = true
-            } catch {
-                NSLog("Shelf: failed to write dropped image: \(error)")
-            }
-        }
-        return stored
-    }
-
-    @discardableResult
-    func addFromClipboard(to shelfID: UUID, pasteboard pb: NSPasteboard = .general) -> Int {
+    func addFromClipboard(to shelfID: UUID) -> Int {
+        let pb = NSPasteboard.general
         var added = 0
 
         let fileURLs = (pb.readObjects(
@@ -623,18 +570,24 @@ final class ShelfManager: ObservableObject {
         ) as? [URL]) ?? []
         if !fileURLs.isEmpty {
             for url in fileURLs {
-                addDroppedFile(url: url, to: shelfID)
+                addFile(url: url, to: shelfID)
                 added += 1
             }
             return added
         }
 
-        let pasted = (pb.readObjects(forClasses: [NSImage.self]) as? [NSImage]) ?? []
-        if !pasted.isEmpty {
-            for image in pasted {
-                guard let png = ImageStorage.png(from: image) else { continue }
+        let images = (pb.readObjects(forClasses: [NSImage.self]) as? [NSImage]) ?? []
+        if !images.isEmpty {
+            for image in images {
+                guard
+                    let tiff = image.tiffRepresentation,
+                    let bitmap = NSBitmapImageRep(data: tiff),
+                    let png = bitmap.representation(using: .png, properties: [:])
+                else { continue }
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Shelf-\(UUID().uuidString).png")
                 do {
-                    let url = try images.save(png, name: "Shelf-\(UUID().uuidString).png")
+                    try png.write(to: url)
                     addFile(url: url, to: shelfID)
                     added += 1
                 } catch {

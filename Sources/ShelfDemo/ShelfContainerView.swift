@@ -1,3 +1,4 @@
+import CryptoKit
 import QuickLookThumbnailing
 import SwiftUI
 
@@ -166,21 +167,20 @@ struct ShelfContainerView: View {
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL], !urls.isEmpty {
             for url in urls {
-                manager.addDroppedFile(url: url, to: target)
+                manager.addFile(url: url, to: target)
             }
             return true
         }
 
         // 2. File promises — sources like Mail, Photos, and some browsers
         // vend the file lazily via NSFilePromiseReceiver. The receiver writes
-        // the real bytes into our image storage, then we add it to the shelf.
+        // the real bytes into our temp dir, then we add it to the shelf.
         if let receivers = pasteboard.readObjects(
             forClasses: [NSFilePromiseReceiver.self], options: nil
         ) as? [NSFilePromiseReceiver], !receivers.isEmpty {
             let queue = OperationQueue()
             queue.qualityOfService = .userInitiated
-            let dest = (try? manager.images.makeFolder())
-                ?? FileManager.default.temporaryDirectory
+            let dest = FileManager.default.temporaryDirectory
             for receiver in receivers {
                 receiver.receivePromisedFiles(
                     atDestination: dest,
@@ -198,12 +198,34 @@ struct ShelfContainerView: View {
         }
 
         // 3. Image data without a fileURL — e.g. dragging an image straight
-        // out of a webpage.
+        // out of a webpage. Stage as PNG with a content-hash filename so a
+        // repeat drop hits the shelf's duplicate guard.
         if let images = pasteboard.readObjects(
             forClasses: [NSImage.self], options: nil
-        ) as? [NSImage], !images.isEmpty,
-           manager.addDroppedImages(images, to: target) {
-            return true
+        ) as? [NSImage], !images.isEmpty {
+            var staged = false
+            for image in images {
+                guard
+                    let tiff = image.tiffRepresentation,
+                    let bitmap = NSBitmapImageRep(data: tiff),
+                    let png = bitmap.representation(using: .png, properties: [:])
+                else { continue }
+                let hash = SHA256.hash(data: png)
+                    .map { String(format: "%02x", $0) }
+                    .joined().prefix(16)
+                let tmp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Shelf-\(hash).png")
+                do {
+                    if !FileManager.default.fileExists(atPath: tmp.path) {
+                        try png.write(to: tmp)
+                    }
+                    manager.addFile(url: tmp, to: target)
+                    staged = true
+                } catch {
+                    NSLog("Shelf: failed to write dropped image: \(error)")
+                }
+            }
+            if staged { return true }
         }
 
         // 4. Plain text — pasted/dragged snippets. addText takes care of
