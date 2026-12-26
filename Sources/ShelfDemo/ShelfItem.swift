@@ -54,6 +54,22 @@ struct ShelfItem: Identifiable, Equatable {
         self.cachedFolderBytes = cachedFolderBytes
     }
 
+    func withFileURL(_ url: URL) -> ShelfItem {
+        ShelfItem(
+            id: id,
+            type: type,
+            fileURL: url,
+            textContent: textContent,
+            thumbnail: thumbnail,
+            thumbnailIsIcon: thumbnailIsIcon,
+            createdAt: createdAt,
+            pixelSize: pixelSize,
+            pageCount: pageCount,
+            isDirectory: isDirectory,
+            cachedFolderBytes: cachedFolderBytes
+        )
+    }
+
     var displayName: String {
         // Text snippets prefer the snippet preview as the visible label, even
         // when they're backed by a temp file (so Open / Reveal-in-Finder can

@@ -28,6 +28,9 @@ private struct PersistedStore: Codable {
 struct ShelfStoreContents {
     let shelves: [Shelf]
     let currentShelfID: UUID?
+    /// False when the file was missing or unreadable, or an item in it could
+    /// not be found. Nothing may be deleted on the strength of such a list.
+    let isComplete: Bool
 }
 
 final class ShelfStore {
@@ -45,9 +48,16 @@ final class ShelfStore {
     }()
 
     private let storeURL: URL
+    /// Kept next to the store file, in "shelf-images" for "shelf.json".
+    let images: ImageStorage
 
     init(storeURL: URL = ShelfStore.defaultURL) {
         self.storeURL = storeURL
+        let name = storeURL.deletingPathExtension().lastPathComponent + "-images"
+        self.images = ImageStorage(
+            directory: storeURL.deletingLastPathComponent()
+                .appendingPathComponent(name, isDirectory: true)
+        )
     }
 
     // MARK: - Save
@@ -103,14 +113,15 @@ final class ShelfStore {
 
     func load() -> ShelfStoreContents {
         guard let data = try? Data(contentsOf: storeURL) else {
-            return ShelfStoreContents(shelves: [], currentShelfID: nil)
+            return ShelfStoreContents(shelves: [], currentShelfID: nil, isComplete: false)
         }
         guard let payload = try? JSONDecoder().decode(PersistedStore.self, from: data) else {
-            return ShelfStoreContents(shelves: [], currentShelfID: nil)
+            return ShelfStoreContents(shelves: [], currentShelfID: nil, isComplete: false)
         }
 
         var resolvedShelves: [Shelf] = []
         var anyStale = false
+        var isComplete = true
         let fm = FileManager.default
 
         for shelfRecord in payload.shelves {
@@ -143,6 +154,8 @@ final class ShelfStore {
                             isDirectory: isDir.boolValue
                         ))
                         if stale { anyStale = true }
+                    } else {
+                        isComplete = false
                     }
                 } else if let text = record.text {
                     // Re-stage a temp .txt so the loaded snippet has a backing
@@ -157,6 +170,8 @@ final class ShelfStore {
                         thumbnail: nil,
                         createdAt: record.createdAt
                     ))
+                } else {
+                    isComplete = false
                 }
             }
             resolvedShelves.append(Shelf(
@@ -171,7 +186,8 @@ final class ShelfStore {
 
         let contents = ShelfStoreContents(
             shelves: resolvedShelves,
-            currentShelfID: payload.currentShelfID
+            currentShelfID: payload.currentShelfID,
+            isComplete: isComplete
         )
 
         if anyStale {
